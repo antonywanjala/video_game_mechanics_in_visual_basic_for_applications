@@ -1,0 +1,147 @@
+Attribute VB_Name = "FableMaskReconcile"
+Option Explicit
+
+Private Type MechanicStateAsset
+    StateID As String
+    CorruptionThreshold As Double
+    StudioOwner As String
+    ExpectedAssetPath As String
+    ChunkOffsetWindow As String
+    FallbackAssetPath As String
+End Type
+
+Public Sub ReconcileFableMaskMechanics()
+    Dim manifest(0 To 4) As MechanicStateAsset
+    Dim ws As Worksheet
+    Dim baseDir As String
+    Dim fullAssetPath As String
+    Dim boundAsset As String
+    Dim reconcileStatus As String
+    Dim i As Long
+    Dim okCount As Long
+    Dim fallbackCount As Long
+
+    ' Define code-side states for Reputation & Jack of Blades Mask Possession
+    manifest(0).StateID = "HERO_RENOWN_BASELINE"
+    manifest(0).CorruptionThreshold = 0#
+    manifest(0).StudioOwner = "Playground_ForzaTech"
+    manifest(0).ExpectedAssetPath = "Assets\Hero\Mesh_HeroBase_Albion.ftmesh"
+    manifest(0).ChunkOffsetWindow = "0x00000000:0x0014A200"
+    manifest(0).FallbackAssetPath = "Assets\Fallback\Mesh_DefaultHero.ftmesh"
+
+    manifest(1).StateID = "REP_RENEGADE_SHIFT"
+    manifest(1).CorruptionThreshold = 0.25
+    manifest(1).StudioOwner = "Eidos_GameplayRig"
+    manifest(1).ExpectedAssetPath = "Assets\Hero\Anim_StyleWeave_Renegade.ftrig"
+    manifest(1).ChunkOffsetWindow = "0x0014A201:0x0029C800"
+    manifest(1).FallbackAssetPath = "Assets\Fallback\Anim_DefaultCombat.ftrig"
+
+    manifest(2).StateID = "MASK_WHISPER_LATENT"
+    manifest(2).CorruptionThreshold = 0.5
+    manifest(2).StudioOwner = "ThirdKind_WorldVFX"
+    manifest(2).ExpectedAssetPath = "Assets\Void\VFX_MaskAura_Distortion.ftvfx"
+    manifest(2).ChunkOffsetWindow = "0x0029C801:0x003E1100"
+    manifest(2).FallbackAssetPath = "Assets\Fallback\VFX_EmptyShader.ftvfx"
+
+    manifest(3).StateID = "MASK_COURT_CONDUIT"
+    manifest(3).CorruptionThreshold = 0.85
+    manifest(3).StudioOwner = "Playground_ForzaTech"
+    manifest(3).ExpectedAssetPath = "Assets\JackMask\Mesh_HostPartialTakeover.ftmesh"
+    manifest(3).ChunkOffsetWindow = "0x003E1101:0x0062F400"
+    manifest(3).FallbackAssetPath = "Assets\Fallback\Mesh_DefaultHero.ftmesh"
+
+    manifest(4).StateID = "MASK_VOID_FULL_OVERRIDE"
+    manifest(4).CorruptionThreshold = 1#
+    manifest(4).StudioOwner = "Blizzard_Cinematics"
+    manifest(4).ExpectedAssetPath = "Assets\Cinematics\Rig_JackOfBlades_HostOverride.ftcine"
+    manifest(4).ChunkOffsetWindow = "0x0062F401:0x009B0000"
+    manifest(4).FallbackAssetPath = "Assets\Fallback\Rig_CutsceneProxy.ftcine"
+
+    ' Prepare output audit worksheet
+    On Error Resume Next
+    Set ws = ThisWorkbook.Worksheets("ReconciliationLog")
+    On Error GoTo 0
+    If ws Is Nothing Then
+        Set ws = ThisWorkbook.Worksheets.Add
+        ws.Name = "ReconciliationLog"
+    Else
+        ws.Cells.Clear
+    End If
+
+    ws.Range("A1:G1").Value = Array( _
+        "StateID", "ClampedThreshold", "StudioOwner", _
+        "ExpectedAssetPath", "ChunkOffsetWindow", "ReconcileStatus", "BoundRuntimeAsset" _
+    )
+
+    baseDir = ThisWorkbook.Path
+    If Len(baseDir) = 0 Then baseDir = CurDir$
+
+    ' Core Asset-to-Code Reconciliation For Loop
+    For i = LBound(manifest) To UBound(manifest)
+        ' Clamp gameplay corruption weight between 0.0 and 1.0
+        If manifest(i).CorruptionThreshold < 0# Then
+            manifest(i).CorruptionThreshold = 0#
+        ElseIf manifest(i).CorruptionThreshold > 1# Then
+            manifest(i).CorruptionThreshold = 1#
+        End If
+
+        fullAssetPath = baseDir & Application.PathSeparator & manifest(i).ExpectedAssetPath
+
+        ' Verify physical asset presence, non-zero byte length, and valid offset window metadata
+        If AssetExistsAndValid(fullAssetPath) And InStr(1, manifest(i).ChunkOffsetWindow, ":") > 0 Then
+            reconcileStatus = "RECONCILED_OK"
+            boundAsset = manifest(i).ExpectedAssetPath
+            okCount = okCount + 1
+        Else
+            reconcileStatus = "MISSING_BOUND_FALLBACK"
+            boundAsset = manifest(i).FallbackAssetPath
+            fallbackCount = fallbackCount + 1
+        End If
+
+        ' Record reconciliation result to worksheet
+        ws.Cells(i + 2, 1).Value = manifest(i).StateID
+        ws.Cells(i + 2, 2).Value = manifest(i).CorruptionThreshold
+        ws.Cells(i + 2, 3).Value = manifest(i).StudioOwner
+        ws.Cells(i + 2, 4).Value = manifest(i).ExpectedAssetPath
+        ws.Cells(i + 2, 5).Value = manifest(i).ChunkOffsetWindow
+        ws.Cells(i + 2, 6).Value = reconcileStatus
+        ws.Cells(i + 2, 7).Value = boundAsset
+    Next i
+
+    ws.Columns("A:G").AutoFit
+    ExportManifestCSV ws, baseDir & Application.PathSeparator & "reconciliation_manifest.csv"
+
+    Debug.Print "Fable Mask Reconciliation Complete | Reconciled: " & okCount & " | Fallbacks: " & fallbackCount
+End Sub
+
+Private Function AssetExistsAndValid(ByVal targetPath As String) As Boolean
+    On Error GoTo CleanFail
+    If Len(Dir$(targetPath, vbNormal)) > 0 Then
+        If FileLen(targetPath) > 0 Then
+            AssetExistsAndValid = True
+            Exit Function
+        End If
+    End If
+CleanFail:
+    AssetExistsAndValid = False
+End Function
+
+Private Sub ExportManifestCSV(ByVal ws As Worksheet, ByVal outPath As String)
+    Dim fileNum As Integer
+    Dim r As Long, c As Long
+    Dim lastRow As Long
+    Dim lineText As String
+
+    lastRow = ws.Cells(ws.Rows.Count, 1).End(xlUp).Row
+    fileNum = FreeFile
+    Open outPath For Output As #fileNum
+    For r = 1 To lastRow
+        lineText = ""
+        For c = 1 To 7
+            If c > 1 Then lineText = lineText & ","
+            lineText = lineText & """" & Replace(CStr(ws.Cells(r, c).Value), """", """""") & """"
+        Next c
+        Print #fileNum, lineText
+    Next r
+    Close #fileNum
+End Sub

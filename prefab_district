@@ -1,0 +1,223 @@
+Option Explicit
+
+' =============================================================================
+' Module: FableBowerstoneReconciler
+' Purpose: Asset-to-code reconciliation for Bowerstone's 3-district shop
+'          ownership & NPC staffing mechanic, plus Git repository publishing.
+' =============================================================================
+
+Public Type ForzaAssetPrefab
+    AssetID As String
+    BuildingName As String
+    District As String          ' Butterfield Market | Copperbottom | Bowerminster
+    ElevationMeters As Double
+    SunlightFactor As Double    ' 0.0 to 1.0
+    MeshStateTag As String      ' Reconciled 3D visual state
+End Type
+
+Public Type ShopGameplayDeed
+    DeedID As String
+    LinkedAssetID As String
+    DistrictTier As String
+    BaseYieldGold As Double
+    RentGold As Long
+    MinReputationReq As Integer
+    AssignedWorkers As Integer
+    IsPlayerOwned As Boolean
+    ActiveTickIncome As Double
+    ReconcileStatus As String
+End Type
+
+Public Sub RunBowerstoneAssetReconciliation(Optional ByVal PlayerReputation As Integer = 15)
+    Dim Assets(0 To 4) As ForzaAssetPrefab
+    Dim Deeds() As ShopGameplayDeed
+    Dim DeedLookup As Object
+    Dim idx As Long, deedIdx As Long, nextDeedSlot As Long
+    Dim districtMultiplier As Double
+    Dim maxAffordableRent As Long
+    Dim npcWillingToWork As Boolean
+
+    Set DeedLookup = CreateObject("Scripting.Dictionary")
+
+    ' --- 1. Load Exported ForzaTech 3D District Assets ---
+    Assets(0).AssetID = "FT_BWR_BM_001": Assets(0).BuildingName = "Stitch Please (Tailor)"
+    Assets(0).District = "Butterfield Market": Assets(0).ElevationMeters = 42.5: Assets(0).SunlightFactor = 0.85
+
+    Assets(1).AssetID = "FT_BWR_BM_002": Assets(1).BuildingName = "The Pour House (Pub)"
+    Assets(1).District = "Butterfield Market": Assets(1).ElevationMeters = 41.0: Assets(1).SunlightFactor = 0.8
+
+    Assets(2).AssetID = "FT_BWR_BM_099": Assets(2).BuildingName = "Clocktower Herb Stall"
+    Assets(2).District = "Butterfield Market": Assets(2).ElevationMeters = 43.0: Assets(2).SunlightFactor = 0.9
+
+    Assets(3).AssetID = "FT_BWR_CB_014": Assets(3).BuildingName = "Copperbottom Tinkers"
+    Assets(3).District = "Copperbottom": Assets(3).ElevationMeters = 12.0: Assets(3).SunlightFactor = 0.6
+
+    Assets(4).AssetID = "FT_BWR_BW_004": Assets(4).BuildingName = "Fit for a King (Luxury Tailor)"
+    Assets(4).District = "Bowerminster": Assets(4).ElevationMeters = 88.0: Assets(4).SunlightFactor = 0.95
+
+    ' --- 2. Load Existing Gameplay Property Deeds (Note: Stall 099 is missing to test orphan binding) ---
+    ReDim Deeds(0 To 3)
+
+    Deeds(0).DeedID = "DEED_BM_001": Deeds(0).LinkedAssetID = "FT_BWR_BM_001"
+    Deeds(0).DistrictTier = "Butterfield Market": Deeds(0).BaseYieldGold = 120
+    Deeds(0).RentGold = 85: Deeds(0).MinReputationReq = 5: Deeds(0).AssignedWorkers = 2: Deeds(0).IsPlayerOwned = True
+
+    Deeds(1).DeedID = "DEED_BM_002": Deeds(1).LinkedAssetID = "FT_BWR_BM_002"
+    Deeds(1).DistrictTier = "Copperbottom" ' Intentional mismatch against 3D map placement
+    Deeds(1).BaseYieldGold = 160: Deeds(1).RentGold = 95: Deeds(1).MinReputationReq = -10
+    Deeds(1).AssignedWorkers = 3: Deeds(1).IsPlayerOwned = True
+
+    Deeds(2).DeedID = "DEED_CB_014": Deeds(2).LinkedAssetID = "FT_BWR_CB_014"
+    Deeds(2).DistrictTier = "Copperbottom": Deeds(2).BaseYieldGold = 75
+    Deeds(2).RentGold = 65 ' Exceeds Copperbottom tenant affordability -> triggers move-out/closure
+    Deeds(2).MinReputationReq = -25: Deeds(2).AssignedWorkers = 1: Deeds(2).IsPlayerOwned = True
+
+    Deeds(3).DeedID = "DEED_BW_004": Deeds(3).LinkedAssetID = "FT_BWR_BW_004"
+    Deeds(3).DistrictTier = "Bowerminster": Deeds(3).BaseYieldGold = 450
+    Deeds(3).RentGold = 210: Deeds(3).MinReputationReq = 25 ' Exceeds current PlayerReputation (15)
+    Deeds(3).AssignedWorkers = 4: Deeds(3).IsPlayerOwned = True
+
+    For deedIdx = LBound(Deeds) To UBound(Deeds)
+        DeedLookup.Add Deeds(deedIdx).LinkedAssetID, deedIdx
+    Next deedIdx
+
+    ' --- 3. Core Asset-to-Code Reconciliation For Loop ---
+    For idx = LBound(Assets) To UBound(Assets)
+        ' Step A: Reconcile Asset GUID to Code Deed
+        If Not DeedLookup.Exists(Assets(idx).AssetID) Then
+            nextDeedSlot = UBound(Deeds) + 1
+            ReDim Preserve Deeds(0 To nextDeedSlot)
+            deedIdx = nextDeedSlot
+
+            Deeds(deedIdx).DeedID = "DEED_AUTO_" & Right(Assets(idx).AssetID, 3)
+            Deeds(deedIdx).LinkedAssetID = Assets(idx).AssetID
+            Deeds(deedIdx).DistrictTier = Assets(idx).District
+            Deeds(deedIdx).BaseYieldGold = 50
+            Deeds(deedIdx).RentGold = 30
+            Deeds(deedIdx).MinReputationReq = 0
+            Deeds(deedIdx).AssignedWorkers = 1
+            Deeds(deedIdx).IsPlayerOwned = False
+            Deeds(deedIdx).ReconcileStatus = "AUTO_BOUND_ORPHAN_STALL"
+            DeedLookup.Add Assets(idx).AssetID, deedIdx
+        Else
+            deedIdx = DeedLookup(Assets(idx).AssetID)
+            If Deeds(deedIdx).DistrictTier <> Assets(idx).District Then
+                Deeds(deedIdx).DistrictTier = Assets(idx).District
+                Deeds(deedIdx).ReconcileStatus = "DISTRICT_MISMATCH_REPAIRED"
+            Else
+                Deeds(deedIdx).ReconcileStatus = "RECONCILED_OK"
+            End If
+        End If
+
+        ' Step B: Enforce Socioeconomic District Elevation, Sunlight & Crime Modifiers
+        Select Case Assets(idx).District
+            Case "Butterfield Market"
+                districtMultiplier = 1.25   ' High foot traffic around The Old Clock Tower
+                maxAffordableRent = 110
+            Case "Copperbottom"
+                If Assets(idx).SunlightFactor > 0.45 Then
+                    Assets(idx).SunlightFactor = 0.45 ' Clamp lower-elevation shaded lighting
+                End If
+                districtMultiplier = 0.75   ' High criminal activity shrinkage
+                maxAffordableRent = 40
+            Case "Bowerminster"
+                districtMultiplier = 1.8    ' Affluent noble clientele + Royal Guard security
+                maxAffordableRent = 250
+            Case Else
+                districtMultiplier = 1#
+                maxAffordableRent = 80
+        End Select
+
+        ' Step C: Evaluate Fable NPC Staffing & Rent Affordability -> Sync 3D Mesh State
+        npcWillingToWork = (PlayerReputation >= Deeds(deedIdx).MinReputationReq) _
+                           And (Deeds(deedIdx).RentGold <= maxAffordableRent) _
+                           And (Deeds(deedIdx).AssignedWorkers > 0)
+
+        If npcWillingToWork Then
+            Assets(idx).MeshStateTag = "MESH_STATE_OPEN_ACTIVE"
+            If Deeds(deedIdx).IsPlayerOwned Then
+                Deeds(deedIdx).ActiveTickIncome = Round(Deeds(deedIdx).BaseYieldGold * districtMultiplier, 2)
+            Else
+                Deeds(deedIdx).ActiveTickIncome = 0
+            End If
+        Else
+            ' Unstaffed or unaffordable rent shutters the shop and halts income
+            Assets(idx).MeshStateTag = "MESH_STATE_CLOSED_SHUTTERED"
+            Deeds(deedIdx).ActiveTickIncome = 0
+        End If
+    Next idx
+
+    ' --- 4. Output Audit Table to Active Worksheet ---
+    WriteAuditSheet Assets, Deeds, DeedLookup
+End Sub
+
+Private Sub WriteAuditSheet(ByRef Assets() As ForzaAssetPrefab, _
+                            ByRef Deeds() As ShopGameplayDeed, _
+                            ByVal DeedLookup As Object)
+    Dim ws As Worksheet
+    Dim r As Long, idx As Long, dIdx As Long
+
+    Set ws = ActiveSheet
+    ws.Cells.Clear
+    ws.Range("A1:I1").Value = Array("Asset ID", "Building", "District", "Elevation (m)", _
+                                    "Sunlight", "Deed ID", "Mesh State", "Tick Gold", "Reconcile Status")
+    ws.Range("A1:I1").Font.Bold = True
+
+    For idx = LBound(Assets) To UBound(Assets)
+        r = idx + 2
+        dIdx = DeedLookup(Assets(idx).AssetID)
+        ws.Cells(r, 1).Value = Assets(idx).AssetID
+        ws.Cells(r, 2).Value = Assets(idx).BuildingName
+        ws.Cells(r, 3).Value = Assets(idx).District
+        ws.Cells(r, 4).Value = Assets(idx).ElevationMeters
+        ws.Cells(r, 5).Value = Assets(idx).SunlightFactor
+        ws.Cells(r, 6).Value = Deeds(dIdx).DeedID
+        ws.Cells(r, 7).Value = Assets(idx).MeshStateTag
+        ws.Cells(r, 8).Value = Deeds(dIdx).ActiveTickIncome
+        ws.Cells(r, 9).Value = Deeds(dIdx).ReconcileStatus
+    Next idx
+
+    ws.Columns("A:I").AutoFit
+End Sub
+
+' =============================================================================
+' Repository Publisher: Exports .bas source + README and pushes via Git CLI
+' Prerequisite: Enable "Trust access to the VBA project object model" in
+'               Excel (File -> Options -> Trust Center -> Macro Settings).
+' =============================================================================
+Public Sub PublishReconcilerToRepository(ByVal LocalRepoDir As String, _
+                                         ByVal RemoteGitUrl As String)
+    Dim fso As Object, shellObj As Object, readmeFile As Object
+    Dim basPath As String, gitCmd As String
+    Dim exitCode As Long
+
+    Set fso = CreateObject("Scripting.FileSystemObject")
+    Set shellObj = CreateObject("WScript.Shell")
+
+    If Not fso.FolderExists(LocalRepoDir) Then
+        fso.CreateFolder LocalRepoDir
+    End If
+
+    basPath = LocalRepoDir & "\FableBowerstoneReconciler.bas"
+    ThisWorkbook.VBProject.VBComponents("FableBowerstoneReconciler").Export basPath
+
+    Set readmeFile = fso.CreateTextFile(LocalRepoDir & "\README.md", True)
+    readmeFile.WriteLine "# Fable Bowerstone Asset-to-Code Reconciler (VBA)"
+    readmeFile.WriteLine "Reconciles ForzaTech 3D shop prefabs across Butterfield Market, Copperbottom, and Bowerminster with gameplay property deeds and NPC staffing states."
+    readmeFile.Close
+
+    gitCmd = "cmd.exe /c cd /d """ & LocalRepoDir & """" & _
+             " && git init" & _
+             " && git add FableBowerstoneReconciler.bas README.md" & _
+             " && git commit -m ""Add Fable Bowerstone asset-to-code reconciliation loop in VBA""" & _
+             " && git branch -M main" & _
+             " && (git remote set-url origin """ & RemoteGitUrl & """ || git remote add origin """ & RemoteGitUrl & """)" & _
+             " && git push -u origin main"
+
+    exitCode = shellObj.Run(gitCmd, 1, True)
+    If exitCode = 0 Then
+        MsgBox "Published FableBowerstoneReconciler.bas to " & RemoteGitUrl, vbInformation, "Git Push Complete"
+    Else
+        MsgBox "Git push returned exit code " & exitCode & ". Verify Git authentication and remote URL.", vbExclamation, "Publish Warning"
+    End If
+End Sub

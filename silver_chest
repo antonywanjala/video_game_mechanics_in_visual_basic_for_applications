@@ -1,0 +1,43 @@
+Option Explicit
+
+Sub ReconcileSilverKeyChests()
+    Dim ws As Worksheet
+    Dim lastRow As Long
+    Dim i As Long
+    Dim playerSilverKeys As Integer
+    Dim requiredKeys As Integer
+    Dim isLocked As Boolean
+    Dim chestID As String
+    Dim rewardAsset As String
+    
+    ' Reference the active asset sheet
+    Set ws = ThisWorkbook.ActiveSheet
+    
+    ' Retrieve current player Silver Key count (e.g., stored in cell F2)
+    playerSilverKeys = ws.Range("F2").Value
+    
+    ' Find the last row of chest assets in Column A
+    lastRow = ws.Cells(ws.Rows.Count, "A").End(xlUp).Row
+    
+    ' Loop through each chest asset starting from Row 2 (assuming Row 1 has headers)
+    For i = 2 To lastRow
+        chestID = ws.Cells(i, 1).Value
+        requiredKeys = ws.Cells(i, 2).Value
+        isLocked = ws.Cells(i, 3).Value
+        rewardAsset = ws.Cells(i, 4).Value
+        
+        ' Reconcile lock state against player inventory
+        If isLocked = True And playerSilverKeys >= requiredKeys Then
+            ' Update asset state to unlocked
+            ws.Cells(i, 3).Value = False
+            
+            ' Log reconciliation event
+            ws.Cells(i, 5).Value = "Unlocked - Granted: " & rewardAsset
+            Debug.Print "Chest [" & chestID & "] reconciled and unlocked."
+        ElseIf isLocked = True Then
+            ws.Cells(i, 5).Value = "Locked (Requires " & (requiredKeys - playerSilverKeys) & " more keys)"
+        End If
+    Next i
+    
+    MsgBox "Asset-to-code reconciliation complete.", vbInformation, "Albion Engine Sync"
+End Sub

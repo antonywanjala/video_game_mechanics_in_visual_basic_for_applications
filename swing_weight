@@ -1,0 +1,64 @@
+Option Explicit
+
+' Represents a weapon asset record during reconciliation
+Public Type WeaponAsset
+    AssetID As String
+    WeightClass As String ' "Light", "Medium", "Heavy"
+    BaseDamage As Double
+    SwingSpeedMultiplier As Double
+    ParryWindowMultiplier As Double
+    CalculatedDamage As Double
+    IsReconciled As Boolean
+End Type
+
+Public Sub ReconcileFableWeaponMechanics()
+    Dim weaponAssets(1 To 3) As WeaponAsset
+    Dim i As Long
+    
+    ' Sample asset metadata loaded from engine table
+    weaponAssets(1).AssetID = "WPN_Rapier_01"
+    weaponAssets(1).WeightClass = "Light"
+    weaponAssets(1).BaseDamage = 25#
+    
+    weaponAssets(2).AssetID = "WPN_Longsword_02"
+    weaponAssets(2).WeightClass = "Medium"
+    weaponAssets(2).BaseDamage = 50#
+    
+    weaponAssets(3).AssetID = "WPN_Greathammer_03"
+    weaponAssets(3).WeightClass = "Heavy"
+    weaponAssets(3).BaseDamage = 95#
+    
+    ' Asset-to-code reconciliation loop
+    For i = LBound(weaponAssets) To UBound(weaponAssets)
+        Select Case LCase$(Trim$(weaponAssets(i).WeightClass))
+            Case "light"
+                ' Faster swings and wider dodge/parry windows, lower damage
+                weaponAssets(i).SwingSpeedMultiplier = 1.45
+                weaponAssets(i).ParryWindowMultiplier = 1.35
+                weaponAssets(i).CalculatedDamage = weaponAssets(i).BaseDamage * 0.75
+                
+            Case "medium"
+                ' Balanced baseline
+                weaponAssets(i).SwingSpeedMultiplier = 1#
+                weaponAssets(i).ParryWindowMultiplier = 1#
+                weaponAssets(i).CalculatedDamage = weaponAssets(i).BaseDamage * 1#
+                
+            Case "heavy"
+                ' Slower swings and tighter parry windows, heavy damage
+                weaponAssets(i).SwingSpeedMultiplier = 0.65
+                weaponAssets(i).ParryWindowMultiplier = 0.7
+                weaponAssets(i).CalculatedDamage = weaponAssets(i).BaseDamage * 1.5
+                
+            Case Else
+                weaponAssets(i).IsReconciled = False
+                GoTo NextAsset
+        End Select
+        
+        weaponAssets(i).IsReconciled = True
+        Debug.Print "Reconciled: " & weaponAssets(i).AssetID & _
+                    " | Speed: " & weaponAssets(i).SwingSpeedMultiplier & "x" & _
+                    " | Parry Window: " & weaponAssets(i).ParryWindowMultiplier & "x" & _
+                    " | Final Dmg: " & weaponAssets(i).CalculatedDamage
+NextAsset:
+    Next i
+End Sub

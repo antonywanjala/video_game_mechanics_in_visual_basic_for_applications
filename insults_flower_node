@@ -1,0 +1,72 @@
+Option Explicit
+
+Public Type FairyFlowerNode
+    AssetID As String
+    MeshPath As String
+    SpatialAudioBank As String
+    ProximityRadius As Double
+    IsHarvestedOrShot As Boolean
+    Reconciled As Boolean
+End Type
+
+Public Sub ReconcileFairyFlowers()
+    Dim ws As Worksheet
+    Set ws = ThisWorkbook.Sheets("AssetManifest")
+    
+    Dim lastRow As Long
+    lastRow = ws.Cells(ws.Rows.Count, "A").End(xlUp).Row
+    
+    Dim flowers() As FairyFlowerNode
+    ReDim flowers(2 To lastRow)
+    
+    Dim i As Long
+    Dim heroDistance As Double
+    
+    ' For loop representing asset-to-code reconciliation and runtime state behavior
+    For i = 2 To lastRow
+        flowers(i).AssetID = Trim(CStr(ws.Cells(i, 1).Value))
+        flowers(i).MeshPath = Trim(CStr(ws.Cells(i, 2).Value))
+        flowers(i).SpatialAudioBank = Trim(CStr(ws.Cells(i, 3).Value))
+        flowers(i).ProximityRadius = Val(ws.Cells(i, 4).Value)
+        flowers(i).IsHarvestedOrShot = CBool(ws.Cells(i, 5).Value)
+        heroDistance = Val(ws.Cells(i, 6).Value)
+        
+        ' Step 1: Reconcile physical mesh and spatial audio bindings across studio drops
+        If Len(flowers(i).MeshPath) > 0 And Len(flowers(i).SpatialAudioBank) > 0 And flowers(i).ProximityRadius > 0 Then
+            flowers(i).Reconciled = True
+            ws.Cells(i, 7).Value = "RECONCILED"
+            
+            ' Step 2: Simulate Fairy Flower spatial audio & interruption mechanic
+            If flowers(i).IsHarvestedOrShot Then
+                ' Picking or shooting the flower immediately terminates commentary
+                ws.Cells(i, 8).Value = "AUDIO_CUTOFF_SILENCED"
+            ElseIf heroDistance <= flowers(i).ProximityRadius Then
+                ' Drunk fairy hurls spatial insults when Hero enters radius
+                ws.Cells(i, 8).Value = "PLAYING_SPATIAL_INSULT: " & flowers(i).SpatialAudioBank
+            Else
+                ws.Cells(i, 8).Value = "IDLE_EMITTING_NECTAR_CUE"
+            End If
+        Else
+            flowers(i).Reconciled = False
+            ws.Cells(i, 7).Value = "BROKEN_ASSET_BINDING"
+            ws.Cells(i, 8).Value = "HALT_BUILD_MISSING_REF"
+        End If
+    Next i
+End Sub
+
+Public Sub PublishModuleToRepository()
+    ' Requires "Trust access to the VBA project object model" enabled in Macro Settings
+    Dim repoPath As String
+    Dim exportFile As String
+    Dim shellCmd As String
+    
+    repoPath = Environ("USERPROFILE") & "\repos\fable-asset-reconciliation"
+    exportFile = repoPath & "\FairyFlowerReconciler.bas"
+    
+    ThisWorkbook.VBProject.VBComponents("FairyFlowerReconciler").Export exportFile
+    
+    shellCmd = "cmd.exe /c cd /d """ & repoPath & """ && git add FairyFlowerReconciler.bas && " & _
+               "git commit -m ""Add Fairy Flower asset-to-code reconciliation loop"" && git push origin main"
+               
+    CreateObject("WScript.Shell").Run shellCmd, 0, True
+End Sub

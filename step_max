@@ -1,0 +1,45 @@
+Option Explicit
+
+' Reconciles NPC character assets against Settlement Trait population targets
+Public Sub ReconcileSettlementPopulation()
+    Dim maxPopulationCap As Integer
+    Dim activeNpcAssets() As String
+    Dim settlementTrait As String
+    Dim repopulationStepLimit As Integer
+    Dim spawnedThisCycle As Integer
+    Dim i As Integer
+    
+    ' Initialize Fable settlement parameters
+    maxPopulationCap = 12
+    repopulationStepLimit = 3 ' Guardrail: gradual repopulation per game tick/day
+    spawnedThisCycle = 0
+    settlementTrait = "Wiped Out"
+    
+    ' Simulated asset registry for the settlement zone (Empty string = killed/missing asset)
+    ReDim activeNpcAssets(1 To maxPopulationCap)
+    activeNpcAssets(1) = "NPC_Guard_01"
+    ' Slots 2 through 12 are currently empty due to a town wipeout
+    
+    ' Asset-to-Code Reconciliation Loop
+    For i = 1 To maxPopulationCap
+        ' Check if the code slot lacks a bound NPC asset in the world
+        If activeNpcAssets(i) = "" Then
+            If spawnedThisCycle < repopulationStepLimit Then
+                ' Reconcile missing slot by instantiating a new villager asset
+                activeNpcAssets(i) = "NPC_Villager_Gen_" & Format(i, "00")
+                spawnedThisCycle = spawnedThisCycle + 1
+            Else
+                ' Exit loop once gradual repopulation guardrail threshold is reached
+                Exit For
+            End If
+        End If
+    Next i
+    
+    ' Update Settlement Trait once repopulation threshold is met
+    If spawnedThisCycle > 0 Then
+        settlementTrait = "Gradually Repopulating"
+    End If
+    
+    Debug.Print "Reconciliation Complete. Current Trait: " & settlementTrait & _
+                " | New Assets Bound: " & spawnedThisCycle
+End Sub

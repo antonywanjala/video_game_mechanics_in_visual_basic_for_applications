@@ -1,0 +1,47 @@
+Option Explicit
+
+' Define a structure to hold reconciled enemy asset data
+Public Type EnemyAsset
+    EntityID As String
+    BaseSpecies As String
+    IsCursed As Boolean
+    ShaderOverride As String
+    HealthMultiplier As Double
+    DamageMultiplier As Double
+End Type
+
+Sub ReconcileCursedEnemyAssets()
+    Dim enemyRoster(1 To 4) As EnemyAsset
+    Dim i As Integer
+    Dim curseActiveInRegion As Boolean
+    
+    ' Simulate active inciting curse state in the protagonist's region
+    curseActiveInRegion = True
+    
+    ' Populate base enemy assets (standard foes)
+    enemyRoster(1).EntityID = "ENM_001": enemyRoster(1).BaseSpecies = "Hobbe": enemyRoster(1).IsCursed = True
+    enemyRoster(2).EntityID = "ENM_002": enemyRoster(2).BaseSpecies = "Bandit": enemyRoster(2).IsCursed = False
+    enemyRoster(3).EntityID = "ENM_003": enemyRoster(3).BaseSpecies = "Balverine": enemyRoster(3).IsCursed = True
+    enemyRoster(4).EntityID = "ENM_004": enemyRoster(4).BaseSpecies = "HollowMan": enemyRoster(4).IsCursed = True
+    
+    ' Asset-to-Code Reconciliation Loop
+    For i = LBound(enemyRoster) To UBound(enemyRoster)
+        If curseActiveInRegion And enemyRoster(i).IsCursed Then
+            ' Reconcile as empowered, red-glowing Cursed variant (reusing base mesh)
+            enemyRoster(i).ShaderOverride = "VFX_Curse_RedGlow_Mat"
+            enemyRoster(i).HealthMultiplier = 1.75
+            enemyRoster(i).DamageMultiplier = 1.5
+        Else
+            ' Maintain standard baseline asset parameters
+            enemyRoster(i).ShaderOverride = "Mat_Standard_Default"
+            enemyRoster(i).HealthMultiplier = 1#
+            enemyRoster(i).DamageMultiplier = 1#
+        End If
+        
+        ' Output reconciled state to the Immediate Window (Ctrl + G in VBA Editor)
+        Debug.Print "ID: " & enemyRoster(i).EntityID & _
+                    " | Species: " & enemyRoster(i).BaseSpecies & _
+                    " | Shader: " & enemyRoster(i).ShaderOverride & _
+                    " | HP Scale: " & enemyRoster(i).HealthMultiplier & "x"
+    Next i
+End Sub

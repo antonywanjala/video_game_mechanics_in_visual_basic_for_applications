@@ -1,0 +1,92 @@
+Option Explicit
+
+' Represents an NPC asset row reconciled from design data
+Public Type NPCAsset
+    NPC_ID As String
+    Settlement As String
+    HasLineOfSight As Boolean
+    ConnectedIDs As String      ' Comma-delimited list of 1st-degree social links
+    AppliedLabel As String
+    ReputationDelta As Double
+End Type
+
+Public Sub ReconcileWitnessReputation()
+    Dim ws As Worksheet
+    Dim lastRow As Long
+    Dim i As Long, j As Long, k As Long
+    Dim npcPool() As NPCAsset
+    Dim witnessCount As Long
+    Dim actionLabel As String
+    Dim baseImpact As Double
+    Dim firstDegreeLinks() As String
+    
+    ' 1. Bind to the design asset sheet
+    Set ws = ThisWorkbook.Sheets("NPC_Registry")
+    lastRow = ws.Cells(ws.Rows.Count, "A").End(xlUp).Row
+    
+    If lastRow < 2 Then Exit Sub
+    
+    ' Define the player action being reconciled
+    actionLabel = "Chicken Chaser"
+    baseImpact = -10#
+    witnessCount = 0
+    
+    ReDim npcPool(1 To lastRow - 1)
+    
+    ' 2. Load asset rows into memory and count Line-of-Sight witnesses
+    For i = 2 To lastRow
+        With npcPool(i - 1)
+            .NPC_ID = Trim(ws.Cells(i, 1).Value)
+            .Settlement = Trim(ws.Cells(i, 2).Value)
+            .HasLineOfSight = CBool(ws.Cells(i, 3).Value)
+            .ConnectedIDs = Trim(ws.Cells(i, 4).Value)
+            .AppliedLabel = Trim(ws.Cells(i, 5).Value)
+            .ReputationDelta = CDbl(ws.Cells(i, 6).Value)
+            
+            If .HasLineOfSight Then
+                witnessCount = witnessCount + 1
+            End If
+        End With
+    Next i
+    
+    ' 3. Line-of-Sight Gate: No witnesses = zero world-state change
+    If witnessCount = 0 Then
+        MsgBox "Action unwitnessed. Settlement word cloud untouched.", vbInformation
+        Exit Sub
+    End If
+    
+    ' 4. Reconciliation Loop: Apply 1st-Degree (Direct) and 2nd-Degree (Ripple) effects
+    For i = LBound(npcPool) To UBound(npcPool)
+        If npcPool(i).HasLineOfSight Then
+            ' --- FIRST-DEGREE IMPACT (Direct Witness) ---
+            npcPool(i).AppliedLabel = actionLabel
+            npcPool(i).ReputationDelta = npcPool(i).ReputationDelta + baseImpact
+            
+            ' --- SECOND-DEGREE RIPPLE (Capped at direct connections of witness) ---
+            If Len(npcPool(i).ConnectedIDs) > 0 Then
+                firstDegreeLinks = Split(npcPool(i).ConnectedIDs, ",")
+                
+                For j = LBound(firstDegreeLinks) To UBound(firstDegreeLinks)
+                    For k = LBound(npcPool) To UBound(npcPool)
+                        ' Match connected NPC in the same settlement, avoiding double-counting direct witnesses
+                        If npcPool(k).NPC_ID = Trim(firstDegreeLinks(j)) _
+                           And npcPool(k).Settlement = npcPool(i).Settlement _
+                           And Not npcPool(k).HasLineOfSight Then
+                           
+                            npcPool(k).AppliedLabel = actionLabel
+                            npcPool(k).ReputationDelta = npcPool(k).ReputationDelta + (baseImpact * 0.5)
+                        End If
+                    Next k
+                Next j
+            End If
+        End If
+    Next i
+    
+    ' 5. Write reconciled state back to the asset table
+    For i = LBound(npcPool) To UBound(npcPool)
+        ws.Cells(i + 1, 5).Value = npcPool(i).AppliedLabel
+        ws.Cells(i + 1, 6).Value = npcPool(i).ReputationDelta
+    Next i
+    
+    MsgBox "Reconciliation complete. Direct witnesses: " & witnessCount, vbInformation
+End Sub

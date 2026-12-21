@@ -1,0 +1,60 @@
+Option Explicit
+
+Public Sub ReconcileFableMechanics()
+    ' Represents asset-to-code reconciliation for Fable's Merchant Likability Markup
+    ' and Town Wipeout / Repopulation Guardrail mechanics.
+    
+    Dim wsAssets As Worksheet
+    Dim lastRow As Long
+    Dim i As Long
+    
+    Dim npcID As String
+    Dim settlementState As String
+    Dim likabilityScore As Double
+    Dim basePrice As Double
+    Dim reconciledPrice As Double
+    Dim repopulationTimer As Integer
+    
+    ' Reference the active sheet holding exported asset parameters
+    Set wsAssets = ThisWorkbook.Sheets(1)
+    lastRow = wsAssets.Cells(wsAssets.Rows.Count, "A").End(xlUp).Row
+    
+    ' Loop through each NPC/Settlement asset row (starting at Row 2 below headers)
+    For i = 2 To lastRow
+        npcID = Trim(wsAssets.Cells(i, 1).Value)
+        settlementState = UCase(Trim(wsAssets.Cells(i, 2).Value))
+        likabilityScore = Val(wsAssets.Cells(i, 3).Value)
+        basePrice = Val(wsAssets.Cells(i, 4).Value)
+        repopulationTimer = Val(wsAssets.Cells(i, 5).Value)
+        
+        ' 1. Reconcile Town Wipeout & Gradual Repopulation Guardrail
+        If settlementState = "WIPED_OUT" Then
+            If repopulationTimer > 0 Then
+                ' Settlement remains empty while guardrail timer counts down
+                wsAssets.Cells(i, 6).Value = "LOCKED_EMPTY"
+                wsAssets.Cells(i, 5).Value = repopulationTimer - 1
+            Else
+                ' Trigger gradual repopulation so the zone is not permanently broken
+                wsAssets.Cells(i, 2).Value = "REPOPULATING"
+                wsAssets.Cells(i, 6).Value = "SPAWN_NEW_RESIDENT"
+            End If
+        Else
+            wsAssets.Cells(i, 6).Value = "ACTIVE"
+        End If
+        
+        ' 2. Reconcile Attitude-Driven Shop Markups
+        ' Disliked attitude (< 0) applies up to an 80% surcharge on base goods
+        If likabilityScore < 0 Then
+            reconciledPrice = basePrice * 1.8
+        ElseIf likabilityScore > 50 Then
+            reconciledPrice = basePrice * 0.9 ' Friendly discount
+        Else
+            reconciledPrice = basePrice
+        End If
+        
+        ' Write reconciled price output for code verification
+        wsAssets.Cells(i, 7).Value = Round(reconciledPrice, 2)
+    Next i
+    
+    MsgBox "Asset-to-code reconciliation complete for " & (lastRow - 1) & " records.", vbInformation
+End Sub

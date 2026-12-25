@@ -1,0 +1,58 @@
+Option Explicit
+
+' Data structures representing reconciled game assets
+Public Type WitnessNPC
+    NPCID As String
+    HasLineOfSight As Boolean
+    SocialDegree As Integer ' 1 = Direct Witness, 2 = Second-Degree Gossip, >2 = Capped/Ignored
+End Type
+
+Public Type SettlementWordCloud
+    SettlementName As String
+    DominantLabel As String
+    ReputationScore As Double
+    TownCrierOverrideActive As Boolean
+    TownCrierLabel As String
+End Type
+
+' Reconciles witnessed Hero actions against a Settlement's Word Cloud asset table
+Public Sub ReconcileFableReputation(ByVal ActionTag As String, ByVal BaseImpact As Double, _
+                                     ByRef Witnesses() As WitnessNPC, _
+                                     ByRef TargetSettlement As SettlementWordCloud)
+    Dim i As Long
+    Dim TotalPropagatedImpact As Double
+    Dim WitnessCount As Integer
+    
+    TotalPropagatedImpact = 0
+    WitnessCount = 0
+    
+    ' 1. Check Town Crier Override first (bypasses organic witness accumulation)
+    If TargetSettlement.TownCrierOverrideActive Then
+        TargetSettlement.DominantLabel = TargetSettlement.TownCrierLabel
+        Exit Sub
+    End If
+    
+    ' 2. Asset-to-Code Reconciliation Loop: Filter by Line-of-Sight and 2nd-Degree Ripple Cap
+    For i = LBound(Witnesses) To UBound(Witnesses)
+        If Witnesses(i).HasLineOfSight = True Then
+            Select Case Witnesses(i).SocialDegree
+                Case 1
+                    ' First-degree direct witness: 100% reputation weight
+                    TotalPropagatedImpact = TotalPropagatedImpact + BaseImpact
+                    WitnessCount = WitnessCount + 1
+                Case 2
+                    ' Second-degree ripple: 50% weight via local settlement gossip
+                    TotalPropagatedImpact = TotalPropagatedImpact + (BaseImpact * 0.5)
+                    WitnessCount = WitnessCount + 1
+                Case Else
+                    ' Ripple Cap enforced: 3rd-degree and beyond are ignored to keep cause-and-effect readable
+            End Select
+        End If
+    Next i
+    
+    ' 3. Apply changes only if at least one valid witness observed the deed
+    If WitnessCount > 0 Then
+        TargetSettlement.ReputationScore = TargetSettlement.ReputationScore + TotalPropagatedImpact
+        TargetSettlement.DominantLabel = ActionTag
+    End If
+End Sub

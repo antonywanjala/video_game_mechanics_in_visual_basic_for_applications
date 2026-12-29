@@ -1,0 +1,38 @@
+Sub ReconcileFableShopPrices()
+    Dim ws As Worksheet
+    Dim lastRow As Long
+    Dim i As Long
+    Dim basePrice As Double
+    Dim attitudeScore As Integer
+    Dim currentHour As Integer
+    Dim finalPrice As Double
+    
+    Set ws = ThisWorkbook.Sheets("ShopInventory")
+    lastRow = ws.Cells(ws.Rows.Count, "A").End(xlUp).Row
+    currentHour = ws.Range("F1").Value
+    
+    ' Loop through all shop asset rows for asset-to-code reconciliation
+    For i = 2 To lastRow
+        basePrice = ws.Cells(i, 2).Value
+        attitudeScore = ws.Cells(i, 3).Value
+        
+        ' Dynamic Day-Night Schedule Check (Closed between 10 PM and 6 AM)
+        If currentHour >= 22 Or currentHour < 6 Then
+            ws.Cells(i, 4).Value = "SHOP CLOSED"
+        Else
+            ' Attitude-Driven Markup Calculation
+            If attitudeScore < -50 Then
+                ' Disliked merchant applies an 80% surcharge
+                finalPrice = basePrice * 1.8
+            ElseIf attitudeScore > 50 Then
+                ' Liked merchant applies a 15% discount
+                finalPrice = basePrice * 0.85
+            Else
+                ' Neutral merchant charges base price
+                finalPrice = basePrice
+            End If
+            
+            ws.Cells(i, 4).Value = Round(finalPrice, 2)
+        End If
+    Next i
+End Sub
